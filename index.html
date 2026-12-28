@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gidilen Sayımlar</title>
+
+  <!-- Uygulama İkonu ve PWA Ayarları -->
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./icon.png">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <meta name="theme-color" content="#1E3A5F">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Gidilen Sayımlar">
+
+  <!-- Excel (.xlsx) okuma ve yazma için SheetJS -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --navy-dark: #1E3A5F;
+      --navy-header: #2C4D75;
+      --teal-month: #88C0D0;
+      --total-bg: #E5ECF4;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #1F2937;
+      --danger: #dc2626;
+      --success: #059669;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 40px; }
+    header {
+      background: var(--navy-dark); color: #fff; padding: 12px 16px;
+      position: sticky; top: 0; z-index: 100;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 32px; height: 32px; border-radius: 7px; background: #fff; padding: 2px; object-fit: contain; }
+    header h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+    .total-badge {
+      background: rgba(255,255,255,0.15); padding: 6px 12px; border-radius: 8px;
+      font-weight: bold; font-size: 14px;
+    }
+    .container { max-width: 900px; margin: 16px auto; padding: 0 12px; }
+    .card {
+      background: var(--card); border-radius: 10px; padding: 14px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 16px;
+    }
+    .form-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
+    }
+    input, button {
+      padding: 10px 12px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 14px;
+    }
+    input:focus { outline: 2px solid var(--navy-header); border-color: transparent; }
+    .btn {
+      background: var(--navy-dark); color: #fff; border: none; font-weight: 600;
+      cursor: pointer; transition: 0.15s;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn-success { background: var(--success); }
+    .btn-outline { background: #fff; color: var(--navy-dark); border: 1px solid var(--navy-dark); }
+    .btn-danger { background: var(--danger); padding: 4px 8px; font-size: 12px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .month-block {
+      background: var(--card); border-radius: 10px; overflow: hidden;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 18px;
+    }
+    .month-title {
+      background: var(--teal-month); color: var(--text); font-weight: bold;
+      font-style: italic; text-align: center; padding: 8px; font-size: 15px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      background: var(--navy-header); color: #fff; padding: 8px 6px;
+      text-align: center; font-weight: 600;
+    }
+    td { border-bottom: 1px solid #e2e8f0; padding: 8px 6px; text-align: center; }
+    td.amount { text-align: right; font-weight: bold; white-space: nowrap; }
+    tr.month-total td {
+      background: var(--total-bg); font-weight: bold; border-top: 2px solid var(--navy-header);
+    }
+    .empty-state { text-align: center; padding: 30px 16px; color: #64748b; }
+    @media (max-width: 600px) {
+      table { font-size: 12px; }
+      td, th { padding: 6px 4px; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <img src="./icon.png" alt="Logo">
+    <h1>Gidilen Sayımlar</h1>
+  </div>
+  <div class="total-badge" id="grandTotal">Genel Toplam: 0 TL</div>
+</header>
+
+<div class="container">
+  <!-- Yeni Kayıt Formu -->
+  <div class="card">
+    <form id="entryForm" class="form-grid">
+      <input type="date" id="dateInput" required>
+      <input type="text" id="locInput" placeholder="Şehir / AVM" required>
+      <input type="text" id="storeInput" placeholder="Mağaza" required>
+      <input type="number" id="amtInput" placeholder="Tutar (TL)" step="any" required>
+      <button type="submit" class="btn">+ Ekle</button>
+    </form>
+
+    <!-- Excel İçe/Dışa Aktarma -->
+    <div class="toolbar">
+      <label class="btn btn-outline" style="display:inline-block;">
+        📥 Excel Yükle (.xlsx)
+        <input type="file" id="excelImport" accept=".xlsx,.xls,.csv" style="display:none;">
+      </label>
+      <button class="btn btn-success" id="excelExport" type="button">📤 Excel İndir</button>
+      <button class="btn btn-outline" id="clearAll" type="button" style="color:#dc2626;border-color:#dc2626;margin-left:auto;">🗑️ Tümünü Temizle</button>
+    </div>
+  </div>
+
+  <!-- Aylara Bölünmüş Tablolar -->
+  <div id="tablesContainer"></div>
+</div>
+
+<script>
+  const STORAGE_KEY = "gidilen_sayimlar_v1";
+  const AYLAR_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+  const GUNLER_TR = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+
+  // Tarayıcıdan kalıcı depolama izni iste (hafıza dolunca verilerin silinmesini önler)
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist();
+  }
+
+  // Bugünün tarihini varsayılan yap
+  document.getElementById("dateInput").valueAsDate = new Date();
+
+  function getRecords() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+    catch { return []; }
+  }
+
+  function saveRecords(list) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    render();
+  }
+
+  function formatDateTR(isoStr) {
+    const [y, m, d] = isoStr.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    return `${d} ${AYLAR_TR[m - 1]} ${y} ${GUNLER_TR[dt.getDay()]}`;
+  }
+
+  function formatTL(num) {
+    return Number(num || 0).toLocaleString("tr-TR", { maximumFractionDigits: 2 }) + " TL";
+  }
+
+  function render() {
+    const records = getRecords();
+    const container = document.getElementById("tablesContainer");
+    container.innerHTML = "";
+
+    if (records.length === 0) {
+      container.innerHTML = `<div class="card empty-state">Henüz kayıt yok. Yukarıdan yeni kayıt ekleyebilir veya eski <b>.xlsx</b> dosyanı yükleyebilirsin.</div>`;
+      document.getElementById("grandTotal").textContent = "Genel Toplam: 0 TL";
+      return;
+    }
+
+    const grouped = {};
+    let grand = 0;
+    records.forEach((rec) => {
+      const key = rec.date.slice(0, 7);
+      if (!grouped[key]) grouped[key] = [];
+      grouped[key].push(rec);
+      grand += Number(rec.amount) || 0;
+    });
+
+    const keys = Object.keys(grouped).sort();
+    keys.forEach((key) => {
+      const [y, m] = key.split("-").map(Number);
+      const monthTitle = `${y} ${AYLAR_TR[m - 1]}`;
+      const rows = grouped[key].sort((a, b) => a.date.localeCompare(b.date));
+
+      let monthSum = 0;
+      const trs = rows.map((r) => {
+        monthSum += Number(r.amount) || 0;
+        return `
+          <tr>
+            <td>${formatDateTR(r.date)}</td>
+            <td>${r.location}</td>
+            <td>${r.store}</td>
+            <td class="amount">${formatTL(r.amount)}</td>
+            <td><button class="btn btn-danger" onclick="deleteRecord('${r.id}')">Sil</button></td>
+          </tr>
+        `;
+      }).join("");
+
+      const block = document.createElement("div");
+      block.className = "month-block";
+      block.innerHTML = `
+        <div class="month-title">${monthTitle}</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Gün/Tarih</th>
+              <th>Şehir / AVM</th>
+              <th>Mağaza</th>
+              <th>Tutar</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${trs}
+            <tr class="month-total">
+              <td colspan="3" style="text-align:right;">${monthTitle} Toplam</td>
+              <td class="amount">${formatTL(monthSum)}</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+      container.appendChild(block);
+    });
+
+    document.getElementById("grandTotal").textContent = "Genel Toplam: " + formatTL(grand);
+  }
+
+  document.getElementById("entryForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const list = getRecords();
+    list.push({
+      id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
+      date: document.getElementById("dateInput").value,
+      location: document.getElementById("locInput").value.trim(),
+      store: document.getElementById("storeInput").value.trim(),
+      amount: parseFloat(document.getElementById("amtInput").value) || 0
+    });
+    saveRecords(list);
+    document.getElementById("locInput").value = "";
+    document.getElementById("storeInput").value = "";
+    document.getElementById("amtInput").value = "";
+  });
+
+  window.deleteRecord = function(id) {
+    if (!confirm("Bu kaydı silmek istiyor musun?")) return;
+    saveRecords(getRecords().filter((r) => r.id !== id));
+  };
+
+  document.getElementById("clearAll").addEventListener("click", () => {
+    if (!confirm("Bu cihazdaki TÜM kayıtlar silinecek. Emin misin?")) return;
+    saveRecords([]);
+  });
+
+  document.getElementById("excelImport").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const data = new Uint8Array(evt.target.result);
+      const wb = XLSX.read(data, { type: "array", cellDates: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+
+      const list = getRecords();
+      let added = 0;
+
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        let dVal, loc, store, amt;
+        if (row.length >= 5 && (row[0] === "" || String(row[0]).includes(":") || (row[0] instanceof Date && row[1] instanceof Date))) {
+          [, dVal, loc, store, amt] = row;
+        } else {
+          [dVal, loc, store, amt] = row;
+        }
+        if (!dVal && !loc && !store && !amt) continue;
+
+        let isoDate = null;
+        if (dVal instanceof Date && !isNaN(dVal)) {
+          const y = dVal.getFullYear();
+          const m = String(dVal.getMonth() + 1).padStart(2, "0");
+          const d = String(dVal.getDate()).padStart(2, "0");
+          isoDate = `${y}-${m}-${d}`;
+        } else {
+          const s = String(dVal).trim();
+          const m = s.match(/(\d{1,4})[\.\/\-](\d{1,2})[\.\/\-](\d{1,4})/);
+          if (m) {
+            let p1 = Number(m[1]), p2 = Number(m[2]), p3 = Number(m[3]);
+            if (p1 > 1000) isoDate = `${p1}-${String(p2).padStart(2,"0")}-${String(p3).padStart(2,"0")}`;
+            else isoDate = `${p3}-${String(p2).padStart(2,"0")}-${String(p1).padStart(2,"0")}`;
+          }
+        }
+        if (!isoDate) continue;
+
+        const numAmt = typeof amt === "number"
+          ? amt
+          : parseFloat(String(amt).replace(/[^\d,\.\-]/g, "").replace(/\./g, "").replace(",", ".")) || 0;
+
+        list.push({
+          id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
+          date: isoDate,
+          location: String(loc || "").trim(),
+          store: String(store || "").trim(),
+          amount: numAmt
+        });
+        added++;
+      }
+
+      saveRecords(list);
+      alert(`${added} kayıt Excel'den başarıyla eklendi!`);
+      e.target.value = "";
+    };
+    reader.readAsArrayBuffer(file);
+  });
+
+  document.getElementById("excelExport").addEventListener("click", () => {
+    const records = getRecords().sort((a, b) => a.date.localeCompare(b.date));
+    if (records.length === 0) return alert("İndirilecek kayıt yok.");
+    const sheetData = [["Tarih", "Şehir / AVM", "Mağaza", "Tutar (TL)"]];
+    records.forEach((r) => sheetData.push([r.date, r.location, r.store, r.amount]));
+    const ws = XLSX.utils.aoa_to_sheet(sheetData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Gidilen Sayımlar");
+    XLSX.writeFile(wb, "Gidilen_Sayimlar.xlsx");
+  });
+
+  render();
+</script>
+</body>
+</html>
